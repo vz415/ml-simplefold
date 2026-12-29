@@ -11,5 +11,3 @@ allowed_scripts:
   - hpc_storage_migrate.slurm
   # Explicitly authorized restrained Rosetta pilot on the two selected predictions.
   - hpc_refine.slurm
-  # Paired BioEmu2 structure predictions for the seven ECD study assemblies.
-  - hpc_bioemu2_ecd.slurm
