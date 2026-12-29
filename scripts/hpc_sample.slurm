@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash -l
 #SBATCH --job-name=simplefold-sample
 #SBATCH --partition=gpu
 #SBATCH --account=eehui_lab_gpu
@@ -9,7 +9,12 @@
 #SBATCH --time=00:15:00
 #SBATCH --output=logs/sample-%j.out
 #SBATCH --error=logs/sample-%j.err
-set -euo pipefail
+set -eo pipefail
+if [[ "${1:-}" == --bioemu2-dimer ]]; then
+    source "${SLURM_SUBMIT_DIR:?}/scripts/bioemu2_env.sh"
+    exec python scripts/run_bioemu2_ecd.py "$@"
+fi
+set -u
 cd "${SLURM_SUBMIT_DIR:?}"
 module load miniconda3/24.9.2
 source "$(conda info --base)/etc/profile.d/conda.sh"
