@@ -31,8 +31,8 @@ geometry:
   memory: 32G
   time: '00:30:00'
   cctbx_version: '2026.9'
-  cache_dir: ${hpc.checkout}/artifacts/geometry-cache
-  staging_dir: ${hpc.checkout}/artifacts/training-checks
+  cache_dir: ${hpc.artifact_dir}/analysis-cache/training-geometry-v1
+  input_dir: ${hpc.artifact_dir}/datasets/training-check-inputs
   poll_seconds: 20
   wait_seconds: 1800
 

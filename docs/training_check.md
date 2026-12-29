@@ -41,8 +41,8 @@ resolved configuration and stage receipt in the output directory.
    recovery, interface RMSD, docking displacement, mean and weakest DockQ.
 4. Reuse completed MolProbity results only when every input identity and the
    scientific method hash match. Otherwise stage the small verified PDB input set
-   in home storage and submit the existing approved `hpc_sample.slurm
-   --validate-geometry` CPU path. Durable outputs remain under `/pub`. The installed
+   under the project’s `/pub` artifact root and submit the existing approved `hpc_sample.slurm
+   --validate-geometry` CPU path. Inputs, geometry cache and run outputs remain under `/pub`. The installed
    `simplefold-geometry` environment is reused. Source must be committed and pushed;
    the clean remote training checkout is updated with a fast-forward only.
 5. Save the validation job ID immediately. Repeating the command resumes that job;

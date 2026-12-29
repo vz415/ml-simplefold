@@ -8,9 +8,10 @@ import fcntl
 import os
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 import sys
-import tarfile
+import tempfile
 import time
 
 import hydra
@@ -332,7 +333,7 @@ print(json.dumps(rows))'''
 
     def geometry_overrides(self, input_dir):
         return [f'workers={self.cfg.geometry.cpus}', f'input_manifest={input_dir}/input-manifest.json',
-                f'staging_root={self.cfg.geometry.staging_dir}', f'cache_dir={self.cfg.geometry.cache_dir}',
+                f'artifact_root={self.cfg.hpc.artifact_dir}', f'cache_dir={self.cfg.geometry.cache_dir}',
                 f'cctbx_version={json.dumps(str(self.cfg.geometry.cctbx_version))}']
 
     def submit_geometry(self, rows):
@@ -354,24 +355,22 @@ print(json.dumps(rows))'''
         self.remote(sync)
         actual = self.remote(f'cd {checkout} && hostname && whoami && pwd && git rev-parse HEAD')
         assert actual.splitlines()[-1] == commit
-        input_dir = f'{self.cfg.geometry.staging_dir}/inputs-{identity(rows)}'
-        remote_rows = [dict(r, path=input_dir + '/' + r['sha256'] + '.pdb') for r in rows]
-        manifest = self.output / 'remote-input-manifest.json'
-        save(manifest, remote_rows)
-        archive = self.output / 'geometry-inputs.tar.gz'
-        with tarfile.open(archive, 'w:gz') as tar:
-            seen = set()
-            for row in rows:
-                if row['sha256'] not in seen:
-                    tar.add(row['path'], arcname=row['sha256'] + '.pdb')
-                    seen.add(row['sha256'])
-            tar.add(manifest, arcname='input-manifest.json')
+        input_dir = f'{self.cfg.geometry.input_dir}/inputs-{identity(rows)}'
+        remote_rows = [dict(row, path=f'{input_dir}/{row["sha256"]}.pdb') for row in rows]
         self.remote(shlex.join(['mkdir', '-p', input_dir]))
-        subprocess.run(['scp', '-o', 'BatchMode=yes', '-o', 'HostName=' + self.cfg.hpc.transfer_host,
-                        str(archive), f'{self.cfg.hpc.host}:{input_dir}/inputs.tar.gz'], check=True)
-        remote_hash = self.remote(shlex.join(['sha256sum', input_dir + '/inputs.tar.gz'])).split()[0]
-        assert remote_hash == digest(archive)
-        self.remote(shlex.join(['tar', '-xzf', input_dir + '/inputs.tar.gz', '-C', input_dir]))
+        with tempfile.TemporaryDirectory(dir=self.output) as temporary:
+            staging = Path(temporary)
+            files = {}
+            for row in rows:
+                name = row['sha256'] + '.pdb'
+                if name not in files:
+                    files[name] = staging / name
+                    shutil.copyfile(row['path'], files[name])
+            manifest = staging / 'input-manifest.json'
+            save(manifest, remote_rows)
+            subprocess.run(['scp', '-o', 'BatchMode=yes', '-o', 'HostName=' + self.cfg.hpc.transfer_host,
+                            *map(str, files.values()), str(manifest),
+                            f'{self.cfg.hpc.host}:{input_dir}/'], check=True)
         overrides = self.geometry_overrides(input_dir)
         command = ['sbatch', '--parsable', '--job-name=training-check-' + str(self.cfg.run_id),
                    '--partition=' + self.cfg.hpc.partition, '--account=' + self.cfg.hpc.account,
@@ -390,10 +389,7 @@ print(json.dumps(rows))'''
         return job
 
     def collect_geometry(self, job):
-        remote = f'{self.cfg.geometry.staging_dir}/{job}'
-        # An explicit existing job may have used the durable destination instead.
-        if self.cfg.geometry.job_id:
-            remote = f'{self.cfg.hpc.artifact_dir}/runs/{job}'
+        remote = f'{self.cfg.hpc.artifact_dir}/runs/{job}'
         started = time.monotonic()
         while True:
             response = self.remote(f'if test -f {shlex.quote(remote + "/completion.json")}; then '
