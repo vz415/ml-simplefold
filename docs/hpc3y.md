@@ -25,6 +25,19 @@ Within the `/pub` artifact root, use this layout for current and future work:
 | `datasets/synthetic/` | Future synthetic datasets |
 | `runs/JOB_ID/` | PDBs, run outputs, validation, and package-version receipts |
 
+Rosetta writes in compute-node `$TMPDIR` and publishes directly to
+`/pub/.../artifacts/runs/JOB_ID/`. The training checker keeps geometry
+inputs under `datasets/training-check-inputs/` and its cache under
+`analysis-cache/training-geometry-v1/`.
+
+The storage migration launcher's `--cleanup-project-home` mode moves
+legacy SimpleFold staging, transfer and experiment artifacts onto `/pub`.
+It verifies file hashes before removing the home copies. Distinct historical
+versions and preparation bundles are kept under `archive/home-artifacts/`,
+with their original checkout names and relative paths. The migration writes
+receipts at each destination. Installation caches, environment files and
+source checkouts remain in home storage.
+
 The training and dataset paths establish storage conventions for future active
 sampling and retraining work; this setup currently runs inference only.
 Use iteration-specific subdirectories under `checkpoints/trained/` and

@@ -12,6 +12,9 @@ set -euo pipefail
 cd "${SLURM_SUBMIT_DIR:?}"
 git rev-parse HEAD
 export PATH="${SIMPLEFOLD_ENV_PREFIX:-/data/homezvol2/ynkim4/.conda/envs/simplefold}/bin:$PATH"
+if [[ "${1:-}" == --cleanup-project-home ]]; then
+    exec python scripts/cleanup_hpc_artifacts.py
+fi
 artifact_dir="${SIMPLEFOLD_ARTIFACT_DIR:-/pub/ynkim4/ml-simplefold/artifacts}"
 # Keep installation caches and environment locks in home storage.
 for component in checkpoints torch ccd runs; do
