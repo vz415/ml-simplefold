@@ -10,7 +10,7 @@
 #SBATCH --output=logs/sample-%j.out
 #SBATCH --error=logs/sample-%j.err
 set -eo pipefail
-if [[ "${1:-}" == --bioemu2-dimer ]]; then
+if [[ "${1:-}" == --bioemu2-dimer || "${1:-}" == --bioemu2-fold ]]; then
     source "${SLURM_SUBMIT_DIR:?}/scripts/bioemu2_env.sh"
     exec python scripts/run_bioemu2_ecd.py "$@"
 fi
