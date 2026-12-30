@@ -1,4 +1,4 @@
-"""Sample matched BioEmu2 ECD ensembles or just the new dimer-contact condition."""
+"""Sample matched BioEmu2 ECD ensembles or a single follow-up condition."""
 from __future__ import annotations
 
 import argparse
@@ -17,7 +17,7 @@ from bioemu2.embedding_cache import msa_digest
 from bioemu2.sampling import sampler_from_preset, write_sampling_output, write_sampling_system
 from bioemu2.structure import AllAtomStructure
 
-from bioemu2_dimer import add_dimer, dimer_report
+from bioemu2_dimer import add_dimer, add_fold, dimer_report, fold_report
 from structure_clashes import analyze_clashes
 
 
@@ -71,6 +71,12 @@ def predict(model, system, msa, entry, out, conditioned):
                 token2=dict(asym_id="B", res_id=pair["j"]),
                 max_distance=pair["max_distance"],
             ))
+        for pair in entry.get("fold_pairs", []):
+            contacts.append(Contact(
+                token1=dict(asym_id=pair["chain"], res_id=pair["i"]),
+                token2=dict(asym_id=pair["chain"], res_id=pair["j"]),
+                max_distance=pair["max_distance"],
+            ))
     write_sampling_system(system, mode="structure", contacts=contacts, out=out)
     structure = AllAtomStructure.from_system(system, mode="structure", contacts=contacts)
     if contacts:
@@ -115,7 +121,10 @@ def predict(model, system, msa, entry, out, conditioned):
                  for a in trajectory.topology.atoms
                  if a.name in ("CA", "SG") and a.residue.chain.chain_id in ("A", "B")}
         for row, xyz in zip(rows, trajectory.xyz, strict=True):
-            row["dimer"] = dimer_report({k: 10*xyz[i] for k, i in atoms.items()}, entry["dimer_pairs"])
+            coords = {k: 10*xyz[i] for k, i in atoms.items()}
+            row["dimer"] = dimer_report(coords, entry["dimer_pairs"])
+            if "fold_pairs" in entry:
+                row["fold"] = fold_report(coords, entry["fold_pairs"])
     components = dict(zip("ABCDEF", [name for name in entry["target"].split("_") for _ in range(2)]))
     for i, row in enumerate(rows):
         path = out / f"sample_{i+1:02d}.pdb"
@@ -132,6 +141,9 @@ def predict(model, system, msa, entry, out, conditioned):
         summary.update(interface_contacts=len(entry["pairs"]), dimer_contacts=len(entry["dimer_pairs"]),
                        dimer_fraction=float(np.mean([r["dimer"]["met"] for r in rows])) / len(entry["dimer_pairs"]),
                        median_sulfur_A=float(np.median([r["dimer"]["sulfur_distance_A"] for r in rows])))
+    if "fold_pairs" in entry:
+        summary.update(fold_contacts=len(entry["fold_pairs"]),
+                       fold_fraction=float(np.mean([r["fold"]["met"] for r in rows])) / len(entry["fold_pairs"]))
     print(out.name, summary)
     write_json(out / "metrics.json", dict(summary=summary, samples=rows))
     return summary
@@ -139,7 +151,9 @@ def predict(model, system, msa, entry, out, conditioned):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--bioemu2-dimer", action="store_true", help="Reuse previous controls for tasks 0–5")
+    condition = parser.add_mutually_exclusive_group()
+    condition.add_argument("--bioemu2-dimer", dest="arm", action="store_const", const="dimer")
+    condition.add_argument("--bioemu2-fold", dest="arm", action="store_const", const="fold")
     args = parser.parse_args()
     root = Path(os.environ["SIMPLEFOLD_ARTIFACT_DIR"])
     task = int(os.environ["SLURM_ARRAY_TASK_ID"])
@@ -149,8 +163,10 @@ def main():
     if hashlib.sha256(contents).hexdigest() != PANEL_SHA:
         raise ValueError("Study inputs changed")
     entry = json.loads(contents)[task]
-    if args.bioemu2_dimer:
+    if args.arm:
         entry = add_dimer(entry)
+        if args.arm == "fold":
+            entry = add_fold(entry)
     job = os.environ["SLURM_JOB_ID"]
     out = root / "runs" / job
     out.mkdir()
@@ -169,13 +185,13 @@ def main():
                     steps=200, samples_per_arm=COUNT, batch_size=BATCH_SIZE, initial_seed=SEED,
                     precision="bf16-mixed", torch=torch.__version__, gpu=torch.cuda.get_device_name(),
                     node=os.environ["SLURMD_NODENAME"], arms={})
-    if args.bioemu2_dimer:
-        metadata.update(condition="dimer", previous_job=entry["previous_job"],
+    if args.arm:
+        metadata.update(condition=args.arm, previous_job=entry["previous_job"],
                         input_sha256=hashlib.sha256((out / "input.json").read_bytes()).hexdigest())
     write_json(out / "experiment.json", metadata)
     model = load_model(checkpoint_path=checkpoint, device="cuda", precision=metadata["precision"])
     metadata["recycles"] = model.num_steps_recycle
-    arms = ("dimer",) if args.bioemu2_dimer else ("baseline", "contacts")
+    arms = (args.arm,) if args.arm else ("baseline", "contacts")
     for arm in arms:
         metadata["arms"][arm] = predict(model, system, msa, entry, out / arm, arm != "baseline")
         write_json(out / "experiment.json", metadata)

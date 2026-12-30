@@ -1,4 +1,4 @@
-"""Three soft inter-ligand contacts for the second ECD experiment, in construct numbering."""
+"""Soft ligand contacts for the ECD experiments, in construct numbering."""
 from __future__ import annotations
 
 import math
@@ -40,3 +40,40 @@ def dimer_report(coords, pairs):
     return dict(distances_A=distances,
                 met=sum(d <= p["max_distance"] for d, p in zip(distances, pairs)),
                 sulfur_distance_A=math.dist(coords["A", c, "SG"], coords["B", c, "SG"]))
+
+
+# Intrachain cystine pairs identified by SG distances in the same references as
+# SITES. Columns are i, j and the larger of the two measured CA distances (Å).
+# 2H62 positions transfer to BMP4 with an offset of two. No bonds are declared.
+FOLD_SITES = {
+    "2H62": ((14, 79, 5.435589), (43, 111, 5.859136), (47, 113, 5.992590)),
+    "2GOO": ((14, 79, 5.464956), (43, 111, 5.830065), (47, 113, 6.167571)),
+    "9N4K": ((38, 104, 5.392789), (67, 136, 5.831725), (71, 138, 6.443999)),
+    "1LX5": ((38, 104, 5.574912), (67, 136, 5.761378), (71, 138, 6.181677)),
+}
+
+
+def add_fold(entry):
+    """Extend the dimer condition with three long-range contacts per ligand."""
+    offset = 2 if entry["homolog_transfer"] else 0
+    pairs = []
+    for chain in "AB":
+        sequence = entry["chains"][chain]
+        for start, end, distance in FOLD_SITES[entry["dimer_reference"]]:
+            i, j = start + offset, end + offset
+            if sequence[i-1] != "C" or sequence[j-1] != "C":
+                raise ValueError(f"Unexpected ligand position in {chain} {i}-{j}")
+            pairs.append(dict(chain=chain, i=i, j=j, ca_angstrom=distance,
+                              max_distance=math.ceil(2*(distance+1))/2))
+    return dict(entry, fold_pairs=pairs)
+
+
+def fold_report(coords, pairs):
+    """Report Cα limit satisfaction separately from sulfur separation."""
+    def distances(atom):
+        return [math.dist(coords[p["chain"], p["i"], atom], coords[p["chain"], p["j"], atom])
+                for p in pairs]
+
+    ca = distances("CA")
+    return dict(distances_A=ca, sulfur_distances_A=distances("SG"),
+                met=sum(d <= p["max_distance"] for d, p in zip(ca, pairs)))
